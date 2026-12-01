@@ -54,6 +54,14 @@ export class SearchConsole {
     return `${who}. Domain properties use the sc-domain:example.com form.`;
   }
 
+  async dailyTotals({ startDate, endDate }) {
+    const body = await this.#request(`${SITES_URL}/${encodeURIComponent(this.site)}/searchAnalytics/query`, {
+      method: "POST",
+      body: JSON.stringify({ startDate, endDate, dimensions: ["date"], rowLimit: 1000 }),
+    });
+    return new Map((body.rows ?? []).map((row) => [row.keys[0], { clicks: row.clicks, impressions: row.impressions }]));
+  }
+
   async #sitemapList(sitemapIndex) {
     const query = sitemapIndex ? `?sitemapIndex=${encodeURIComponent(sitemapIndex)}` : "";
     const body = await this.#request(`${SITES_URL}/${encodeURIComponent(this.site)}/sitemaps${query}`);

@@ -1,4 +1,4 @@
-import { bingFeedProblems, bingNeedsCrawl, bingSnapshot, compare, historyEntry, invisiblePages, sitemapProblems, snapshot, toRecord } from "./analyze.js";
+import { bingFeedProblems, bingNeedsCrawl, bingSnapshot, compare, historyEntry, invisiblePages, sitemapProblems, snapshot, toRecord, visibilityTrend } from "./analyze.js";
 import { QuotaExhausted } from "./http.js";
 import { submitIndexNow } from "./indexnow.js";
 import { collectUrls } from "./sitemaps.js";
@@ -33,6 +33,11 @@ export async function run({
   // A sitemap that failed to load would otherwise look like all its URLs were removed.
   const removed = failures.length ? [] : Object.keys(state.urls).filter((url) => !found.has(url));
   for (const url of removed) delete state.urls[url];
+
+  // A first run, or a state file from before firstSeen existed, cannot tell new URLs from unchecked ones.
+  const tracksAdditions = Object.values(state.urls).some((record) => record.firstSeen);
+  const added = urls.filter((url) => !state.urls[url]);
+  for (const url of added) state.urls[url] = { firstSeen: isoDate(now) };
 
   const changes = [];
   const google = await sweep({
@@ -80,8 +85,11 @@ export async function run({
     const endDate = isoDate(new Date(now.getTime() - 3 * DAY));
     const startDate = isoDate(new Date(now.getTime() - 92 * DAY));
     try {
-      const pages = await gsc.pageImpressions({ startDate, endDate });
-      impressionsResult = { startDate, endDate, pagesWithImpressions: pages.size, invisible: invisiblePages(urls, state, pages) };
+      const [pages, days] = await Promise.all([
+        gsc.pageImpressions({ startDate, endDate }),
+        gsc.dailyTotals({ startDate: isoDate(new Date(now.getTime() - 37 * DAY)), endDate }),
+      ]);
+      impressionsResult = { startDate, endDate, pagesWithImpressions: pages.size, invisible: invisiblePages(urls, state, pages), trend: visibilityTrend(days, endDate) };
     } catch (error) {
       impressionsResult = { startDate, endDate, error: `Search Analytics: ${error.message}`, invisible: [] };
     }
@@ -119,6 +127,7 @@ export async function run({
     quotaMessage: google.quotaMessage,
     stoppedOnErrors: google.stoppedOnErrors,
     removed: removed.length,
+    added: tracksAdditions ? added : null,
     changes,
     errors: google.errors,
     sitemapProblems: sitemapProblems({ submitted, requested, failures, now: now.getTime() }),

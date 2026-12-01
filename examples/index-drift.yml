@@ -37,8 +37,8 @@ jobs:
           git commit --quiet -m "Index check $(date -u +%F)" || exit 0
           git push
 
-      - name: Report drops and sitemap problems in one issue
-        if: steps.drift.outputs.dropped != '0' || steps.drift.outputs.sitemap-problems != '0'
+      - name: Report drops, visibility drops and sitemap problems in one issue
+        if: steps.drift.outputs.dropped != '0' || steps.drift.outputs.visibility-drop == 'true' || steps.drift.outputs.sitemap-problems != '0'
         env:
           GH_TOKEN: ${{ github.token }}
           REPORT: ${{ steps.drift.outputs.report }}

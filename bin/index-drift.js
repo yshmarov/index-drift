@@ -156,7 +156,8 @@ async function main() {
       process.env.GITHUB_OUTPUT,
       `dropped=${dropped}\nsitemap-problems=${result.sitemapProblems.length}\nfolded=${folded}\nindexed=${result.indexed}\nchecked=${result.checked}\nstate=${statePath}\n` +
         `bing-unknown=${result.bing?.unknown.length ?? 0}\nbing-problems=${result.bing?.problems.length ?? 0}\n` +
-        `invisible=${result.impressions?.invisible.length ?? 0}\nindexnow-submitted=${result.indexnow?.submitted.length ?? 0}\n`,
+        `invisible=${result.impressions?.invisible.length ?? 0}\nindexnow-submitted=${result.indexnow?.submitted.length ?? 0}\n` +
+        `visibility-drop=${result.impressions?.trend?.dropped ?? false}\nadded=${result.added?.length ?? 0}\n`,
     );
   }
 

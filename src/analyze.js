@@ -153,6 +153,26 @@ export function invisiblePages(urls, state, pages) {
   return urls.filter((url) => isIndexed(state.urls[url]) && !seen(url));
 }
 
+// Search Analytics has no row for a day with zero impressions, so a missing day counts as zero.
+export function visibilityTrend(days, endDate, { recentDays = 7, baselineDays = 28, dropBelow = 0.5, minDailyImpressions = 10 } = {}) {
+  const total = recentDays + baselineDays;
+  const dates = Array.from({ length: total }, (_, i) => new Date(Date.parse(endDate) - (total - 1 - i) * DAY).toISOString().slice(0, 10));
+  const average = (slice) => {
+    const sum = (key) => slice.reduce((acc, date) => acc + (days.get(date)?.[key] ?? 0), 0);
+    return { from: slice[0], to: slice.at(-1), clicks: round(sum("clicks") / slice.length), impressions: round(sum("impressions") / slice.length) };
+  };
+  const baseline = average(dates.slice(0, baselineDays));
+  const recent = average(dates.slice(baselineDays));
+  return {
+    recent,
+    baseline,
+    change: baseline.impressions ? round(recent.impressions / baseline.impressions - 1, 3) : null,
+    dropped: baseline.impressions >= minDailyImpressions && recent.impressions < baseline.impressions * dropBelow,
+  };
+}
+
+const round = (n, digits = 1) => Math.round(n * 10 ** digits) / 10 ** digits;
+
 export function bingNeedsCrawl(urls, state, now, { staleDays = 30, resubmitDays = 7 } = {}) {
   return urls.filter((url) => {
     const bing = state.urls[url]?.bing;
@@ -173,6 +193,8 @@ export function historyEntry(result) {
     newlyIndexed: count("indexed"),
     folded: result.overrides.filter((o) => o.otherLocale).length,
     sitemapProblems: result.sitemapProblems.length,
+    ...(result.added && { added: result.added.length }),
+    ...(result.impressions?.trend && { impressionsPerDay: result.impressions.trend.recent.impressions, visibilityDrop: result.impressions.trend.dropped }),
     ...(result.impressions && { invisible: result.impressions.invisible.length }),
     ...(result.bing && { bing: { checked: result.bing.checked, crawled: result.bing.crawled, unknown: result.bing.unknown.length, forgot: count("bingForgot") } }),
     ...(result.indexnow && { indexnowSubmitted: result.indexnow.submitted.length }),

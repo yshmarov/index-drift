@@ -10,6 +10,14 @@ export function sections(result, { limit = 10 } = {}) {
   const folded = result.overrides.filter((o) => o.otherLocale);
   const otherCanonical = result.overrides.filter((o) => !o.otherLocale);
 
+  const trend = result.impressions?.trend;
+  if (trend?.dropped) {
+    out.push({
+      title: `Impressions fell ${percent(-trend.change)} in the last 7 days`,
+      warn: true,
+      items: [trend.recent, trend.baseline].map((p) => `${p.from} to ${p.to}: ${daily(p.impressions)} impressions and ${daily(p.clicks)} clicks a day`),
+    });
+  }
   if (result.sitemapProblems.length) {
     out.push({ title: "Sitemap problems", items: result.sitemapProblems.map((p) => `${p.sitemap}: ${p.problem}`), warn: true });
   }
@@ -25,6 +33,7 @@ export function sections(result, { limit = 10 } = {}) {
   if (folded.length) {
     out.push({ title: "Folded into another locale", warn: true, items: folded.map((o) => `${o.url} → ${o.googleCanonical}`) });
   }
+  if (result.added?.length) out.push({ title: "Added to the sitemaps since the last run", items: result.added });
   if (result.impressions?.invisible.length) {
     out.push({ title: `Indexed, but zero impressions from ${result.impressions.startDate} to ${result.impressions.endDate}`, items: result.impressions.invisible });
   }
@@ -82,7 +91,14 @@ export function headline(result) {
   else if (result.impressions) {
     const invisible = result.impressions.invisible.length;
     const share = result.indexed ? Math.round((invisible / result.indexed) * 100) : 0;
-    lines.push(`${fmt(invisible)} of ${fmt(result.indexed)} indexed pages (${share}%) got zero impressions in the last 90 days`);
+    if (result.indexed) lines.push(`${fmt(invisible)} of ${fmt(result.indexed)} indexed pages (${share}%) got zero impressions in the last 90 days`);
+    const { recent, baseline, change } = result.impressions.trend;
+    if (change !== null) {
+      lines.push(`${daily(recent.impressions)} impressions a day in the last 7 days, ${daily(baseline.impressions)} in the 28 before (${change > 0 ? "+" : "-"}${percent(Math.abs(change))})`);
+    }
+  }
+  if (result.added?.length) {
+    lines.push(`${fmt(result.added.length)} URLs joined the sitemaps since the last run (${Math.round((result.added.length / result.total) * 100)}% of all)`);
   }
   if (result.removed) lines.push(`${fmt(result.removed)} URLs left the sitemaps since the last run`);
   return lines;
@@ -116,4 +132,7 @@ export function markdownReport(result, { limit = 50 } = {}) {
 }
 
 const fmt = (n) => n.toLocaleString("en-US");
+// 99.6% must not print as 100%: some impressions are left.
+const percent = (share) => (share > 0.99 && share < 1 ? `${(share * 100).toFixed(1)}%` : `${Math.round(share * 100)}%`);
+const daily = (n) => fmt(n >= 10 ? Math.round(n) : n);
 const escape = (text) => text.replace(/</g, "&lt;").replace(/>/g, "&gt;");

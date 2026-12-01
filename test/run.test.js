@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { QuotaExhausted, SearchConsole } from "../src/gsc.js";
+import { visibilityTrend } from "../src/analyze.js";
 import { run } from "../src/run.js";
 import { emptyState, pickUrls } from "../src/state.js";
 
@@ -15,6 +16,7 @@ function fakeGsc(results, { quotaAfter = Infinity } = {}) {
     site: "sc-domain:x.com",
     listSitemaps: async () => [{ path: "https://x.com/sitemap.xml", isPending: false, lastDownloaded: new Date().toISOString() }],
     pageImpressions: async () => new Map([["https://x.com/b", { clicks: 1, impressions: 10 }]]),
+    dailyTotals: async () => new Map(),
     inspect: async (url) => {
       if (++calls > quotaAfter) throw new QuotaExhausted("Quota exceeded");
       return results[url] ?? { verdict: "PASS", coverageState: "Submitted and indexed" };
@@ -51,7 +53,7 @@ test("run stops at the daily quota and keeps what it already checked", async () 
 
   assert.equal(result.quotaHit, true);
   assert.equal(result.inspected, 1);
-  assert.deepEqual(Object.keys(state.urls), ["https://x.com/1"]);
+  assert.deepEqual(Object.keys(state.urls).filter((url) => state.urls[url].checkedAt), ["https://x.com/1"]);
 });
 
 test("SearchConsole treats a 429 that outlasts the retries as the daily quota", async () => {
@@ -109,6 +111,9 @@ test("run stops a sweep after ten failures in a row and survives a Search Analyt
     pageImpressions: async () => {
       throw new Error("fetch failed (ENOTFOUND)");
     },
+    dailyTotals: async () => {
+      throw new Error("fetch failed (ENOTFOUND)");
+    },
   };
 
   const result = await run({ gsc, state, concurrency: 1, fetch: sitemapFetch(urls) });
@@ -116,4 +121,29 @@ test("run stops a sweep after ten failures in a row and survives a Search Analyt
   assert.equal(calls, 10);
   assert.equal(result.stoppedOnErrors, true);
   assert.match(result.impressions.error, /^Search Analytics: fetch failed/);
+});
+
+test("run lists URLs that joined the sitemaps, but not on the first run", async () => {
+  const state = emptyState("sc-domain:x.com");
+  const first = await run({ gsc: fakeGsc({}), state, fetch: sitemapFetch(["https://x.com/a"]) });
+  const second = await run({ gsc: fakeGsc({}), state, fetch: sitemapFetch(["https://x.com/a", "https://x.com/new"]) });
+
+  assert.equal(first.added, null);
+  assert.deepEqual(second.added, ["https://x.com/new"]);
+  assert.match(state.urls["https://x.com/new"].firstSeen, /^\d{4}-\d{2}-\d{2}$/);
+});
+
+test("visibilityTrend flags a week below half of the four weeks before it", () => {
+  const days = new Map();
+  for (let d = 0; d < 35; d++) {
+    const date = new Date(Date.UTC(2026, 9, 1 + d)).toISOString().slice(0, 10);
+    if (d < 28) days.set(date, { clicks: 5, impressions: 400 });
+    else if (d % 2) days.set(date, { clicks: 0, impressions: 14 });
+  }
+  const trend = visibilityTrend(days, "2026-11-04");
+
+  assert.deepEqual(trend.recent, { from: "2026-10-29", to: "2026-11-04", clicks: 0, impressions: 6 });
+  assert.equal(trend.baseline.impressions, 400);
+  assert.equal(trend.dropped, true);
+  assert.equal(visibilityTrend(new Map([["2026-11-04", { clicks: 0, impressions: 3 }]]), "2026-11-04").dropped, false);
 });

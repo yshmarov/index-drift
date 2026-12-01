@@ -16,6 +16,8 @@ It finds:
 - **Sitemaps Google never read**: "pending" for days, never downloaded, or with errors
 - **Every page that is not indexed**, grouped by Google's reason ("Crawled - currently not indexed", "URL is unknown to Google", …)
 - **Indexed pages nobody sees**: indexed, but zero impressions in the last 90 days
+- **A sudden fall in impressions**: the last 7 days below half of the 28 days before. When a site loses its rankings, its pages often stay indexed, so index status alone does not show it.
+- **Publishing bursts**: the URLs that joined your sitemaps since the last run, and their share of the site
 - **Bing (optional)**: pages Bing has never seen, has not crawled for 30+ days, or has forgotten. ChatGPT search and Copilot answer from Bing's index, so a page Bing does not have is a page they cannot cite.
 
 With an IndexNow key, it also sends the pages Bing is missing to IndexNow.
@@ -28,6 +30,7 @@ index-drift · sc-domain:example.com · 2026-11-16
 Inspected 722 this run
 Bing (https://example.com/): 96 of 100 checked were crawled · 4 never seen · checked 100 this run
 211 of 708 indexed pages (30%) got zero impressions in the last 90 days
+1,536 impressions a day in the last 7 days, 1,084 in the 28 before (+42%)
 
 Sitemap problems (1)
   https://example.com/sitemap.xml: pending for 20 days: Google has not read it
@@ -117,6 +120,12 @@ When Google returns "quota exceeded", index-drift stops, saves what it has, and 
 
 Each run makes one Search Analytics request for the last 90 days of page data. The window ends 3 days ago, because the data arrives with a delay. An indexed page with no row got zero impressions. These are the pages to improve, merge, or remove. This request does not use the inspection quota.
 
+## Sudden drops in impressions
+
+Each run also asks Search Analytics for the site's daily totals. It compares the average impressions a day in the last 7 days with the 28 days before. When the last week is below half, the report starts with "Impressions fell 87% in the last 7 days", the JSON has `impressions.trend.dropped: true`, and the Action output `visibility-drop` is `true`. Sites with fewer than 10 impressions a day are not flagged: one quiet week is noise there.
+
+index-drift shows the drop. It does not guess the cause. Check Search Console for manual actions and security issues, and compare the date with what you published: the report lists the URLs that joined the sitemaps since the last run, and the state file keeps the date each URL first appeared.
+
 ## Bing
 
 ```sh
@@ -154,6 +163,8 @@ The main fields:
 - `changes`: `dropped`, `indexed`, `canonicalChanged` and `bingForgot` events, each with `url`, `from` and `to`
 - `reasons`: URLs that are not indexed, grouped by Google's reason
 - `overrides`: canonical overrides, with `otherLocale: true` for folded translations
+- `impressions.trend`: `recent` and `baseline` averages a day, `change`, and `dropped`
+- `added`: URLs that joined the sitemaps since the last run (`null` on the first run)
 - `sitemapProblems`, `impressions.invisible`, `bing.unknown`, `bing.stale`, `indexnow.submitted`
 - `total`, `checked`, `indexed`, `unchecked`, `quotaHit`
 
@@ -171,11 +182,11 @@ Copy [`examples/index-drift.yml`](examples/index-drift.yml) to `.github/workflow
     credentials: ${{ secrets.GSC_CREDENTIALS }}
 ```
 
-The example workflow commits the state file after each run, so `git log -p .index-drift/` is the index history of your site. It opens one issue, and comments on it, when pages drop or a sitemap has a problem. The report also goes to the job summary.
+The example workflow commits the state file after each run, so `git log -p .index-drift/` is the index history of your site. It opens one issue, and comments on it, when pages drop, impressions fall by half, or a sitemap has a problem. The report also goes to the job summary.
 
 For the Bing check, add a `BING_WEBMASTER_API_KEY` secret and pass `bing-key: ${{ secrets.BING_WEBMASTER_API_KEY }}`. If the job runs longer than you want, lower `bing-budget`. For IndexNow, also pass `indexnow-key`.
 
-Action outputs: `dropped`, `sitemap-problems`, `folded`, `indexed`, `checked`, `invisible`, `bing-unknown`, `bing-problems`, `indexnow-submitted`, `state`, `report`.
+Action outputs: `dropped`, `sitemap-problems`, `folded`, `indexed`, `checked`, `invisible`, `visibility-drop`, `added`, `bing-unknown`, `bing-problems`, `indexnow-submitted`, `state`, `report`.
 
 ## The state file
 
@@ -202,7 +213,7 @@ One JSON file per property, with sorted keys, so each run is a small, readable d
 
 Impression counts are not saved per URL. They change every day and would fill the git history with noise.
 
-URLs that leave your sitemaps are removed from the file.
+URLs that leave your sitemaps are removed from the file. Each URL keeps `firstSeen`, the date it first appeared in a sitemap.
 
 ## How locales are detected
 

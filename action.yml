@@ -68,6 +68,12 @@ outputs:
   invisible:
     description: Indexed URLs with zero impressions in the last 90 days
     value: ${{ steps.run.outputs.invisible }}
+  visibility-drop:
+    description: "true when impressions in the last 7 days fell below half the 28 days before"
+    value: ${{ steps.run.outputs.visibility-drop }}
+  added:
+    description: URLs that joined the sitemaps since the last run
+    value: ${{ steps.run.outputs.added }}
   indexnow-submitted:
     description: URLs sent to IndexNow
     value: ${{ steps.run.outputs.indexnow-submitted }}
